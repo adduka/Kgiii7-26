@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="bs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KG Engine — III-7/26 (Hamza)</title>
+  <style>
+    :root { --bg:#0f172a; --panel:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); display:grid; grid-template-columns:340px 1fr; height:100vh; }
+    aside { background:var(--panel); padding:14px; overflow:auto; border-right:1px solid #334155; display:flex; flex-direction:column; gap:10px; }
+    h1 { font-size:16px; margin:0; }
+    .meta { color:var(--muted); font-size:12px; }
+    label { display:block; font-size:12px; color:var(--muted); margin-bottom:2px; }
+    select, input, textarea, button { width:100%; padding:7px 9px; border-radius:6px; border:1px solid #475569; background:#0f172a; color:var(--text); font-size:13px; }
+    textarea { min-height:110px; font-family:ui-monospace,monospace; font-size:11px; }
+    .row { display:flex; gap:6px; align-items:center; }
+    .row > * { flex:1; }
+    button { cursor:pointer; background:var(--accent); color:#0f172a; font-weight:600; border:none; }
+    button.sec { background:#334155; color:var(--text); }
+    .checks { display:flex; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--muted); }
+    .checks label { display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; }
+    .checks input { width:auto; margin:0; }
+    main { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px; overflow:auto; gap:8px; }
+    .bar { display:flex; gap:8px; align-items:center; background:var(--panel); padding:6px 10px; border-radius:8px; font-size:12px; }
+    .bar button { width:auto; padding:5px 10px; }
+    svg { background:#fff; color:#0f172a; box-shadow:0 12px 30px rgba(0,0,0,.45); max-width:100%; max-height:calc(100vh - 80px); height:auto; }
+    @media (max-width:850px) { body { grid-template-columns:1fr; height:auto; } aside { border-right:none; border-bottom:1px solid #334155; } }
+    @media print { aside, .bar { display:none; } body { display:block; } main { padding:0; } svg { box-shadow:none; width:420mm; height:297mm; max-height:none; } }
+  </style>
+</head>
+<body>
+  <aside>
+    <div>
+      <h1>KG Engine — III-7/26</h1>
+      <div class="meta">Šifra: Hamza · UNTZ · A3 (420×297 mm)</div>
+    </div>
+
+    <div>
+      <label>Grafički rad (I–VII)</label>
+      <select id="radSelect"></select>
+    </div>
+
+    <div class="row">
+      <div><label>Ishodište O.x (mm)</label><input id="ox" type="number" step="0.5" /></div>
+      <div><label>Ishodište O.y (mm)</label><input id="oy" type="number" step="0.5" /></div>
+    </div>
+
+    <div class="checks">
+      <label><input type="checkbox" id="chkGrid" checked /> Mreža</label>
+      <label><input type="checkbox" id="chkFrame" checked /> Okvir</label>
+      <label><input type="checkbox" id="chkHi" checked /> Istakni novu</label>
+    </div>
+
+    <div>
+      <label>Koraci / Elementi (JSON)</label>
+      <textarea id="geomJson"></textarea>
+    </div>
+
+    <div class="row">
+      <button id="saveBtn">Sačuvaj</button>
+      <button id="importSvgBtn" class="sec">Uvezi SVG</button>
+      <input id="svgFile" type="file" accept=".svg" style="display:none" />
+    </div>
+
+    <div class="row">
+      <button id="exportBtn" class="sec">Izvezi A3 SVG</button>
+      <button id="printBtn" class="sec">Štampa 1:1</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="bar">
+      <button id="prevBtn" class="sec">← Nazad</button>
+      <button id="playBtn">Play</button>
+      <button id="nextBtn" class="sec">Dalje →</button>
+      <span id="stepInfo">0 / 0</span>
+      <select id="speedSel" style="width:auto;padding:4px 6px;">
+        <option value="1200">0,5×</option>
+        <option value="650" selected>1×</option>
+        <option value="300">2×</option>
+      </select>
+      <button id="focusBtn" class="sec">Fokus / A3</button>
+    </div>
+
+    <svg id="sheet" viewBox="0 0 420 297" width="420mm" height="297mm" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="420" height="297" fill="#fff" />
+      <g id="grid" stroke="#e2e8f0" stroke-width="0.25"></g>
+      <g id="frame">
+        <rect x="20" y="10" width="390" height="277" fill="none" stroke="#0f172a" stroke-width="0.7" />
+        <rect x="230" y="257" width="180" height="30" fill="#fff" stroke="#0f172a" stroke-width="0.5" />
+        <text x="235" y="267" font-size="4.3" font-family="sans-serif">UNTZ · Mašinski fakultet · III-7/26 · Šifra: Hamza</text>
+        <text id="radLabel" x="235" y="278" font-size="4.3" font-family="sans-serif"></text>
+      </g>
+      <g id="layer" stroke="#0f172a" stroke-width="0.5" fill="none"></g>
+      <g id="importedLayer"></g>
+    </svg>
+  </main>
+
+  <script>
+    const KEY = "kg_engine_III-7-26_Hamza";
+    const ROMAN = ["I","II","III","IV","V","VI","VII"];
+    const DEFAULTS = ROMAN.map((r, i) => ({
+      id: `RAD_${i + 1}`,
+      title: `Grafički rad ${r}`,
+      ox: 210, oy: 148.5,
+      items: [
+        { type: "line", x1: -60, y1: 0, x2: 60, y2: 0 },
+        { type: "line", x1: 0, y1: -45, x2: 0, y2: 45 },
+        { type: "circle", cx: 0, cy: 0, r: 30 }
+      ]
+    }));
+
+    let works = JSON.parse(localStorage.getItem(KEY) || "null") || DEFAULTS;
+    let step = 0, timer = null, focused = false;
+
+    const $ = id => document.getElementById(id);
+    const grid = $("grid");
+    for (let x = 0; x <= 420; x += 10) grid.innerHTML += `<line x1="${x}" y1="0" x2="${x}" y2="297"/>`;
+    for (let y = 0; y <= 297; y += 10) grid.innerHTML += `<line x1="0" y1="${y}" x2="420" y2="${y}"/>`;
+
+    works.forEach((w, i) => {
+      const o = document.createElement("option");
+      o.value = i; o.textContent = w.title;
+      $("radSelect").appendChild(o);
+    });
+
+    function drawItem(it, isLast, hi) {
+      const color = (hi && isLast) ? "#e11d48" : "#0f172a";
+      const sw = (hi && isLast) ? 0.9 : 0.45;
+      const op = (hi && !isLast) ? 0.35 : 1;
+      const st = `stroke="${color}" stroke-width="${sw}" opacity="${op}"`;
+      if (it.type === "circle") return `<circle cx="${it.cx}" cy="${-it.cy}" r="${it.r}" ${st}/>`;
+      if (it.type === "line") return `<line x1="${it.x1}" y1="${-it.y1}" x2="${it.x2}" y2="${-it.y2}" ${st}/>`;
+      if (it.type === "rect") return `<rect x="${it.x}" y="${-(it.y + it.h)}" width="${it.w}" height="${it.h}" ${st}/>`;
+      if (it.type === "text") return `<text x="${it.x}" y="${-it.y}" font-size="${it.size || 5}" fill="${color}" stroke="none" opacity="${op}">${it.text}</text>`;
+      return "";
+    }
+
+    function render(resetStep = false) {
+      const w = works[Number($("radSelect").value || 0)];
+      if (resetStep) step = w.items.length;
+      step = Math.max(0, Math.min(step, w.items.length));
+      $("ox").value = w.ox; $("oy").value = w.oy;
+      $("geomJson").value = JSON.stringify(w.items, null, 2);
+      $("radLabel").textContent = `${w.title} · O(${w.ox}, ${w.oy})`;
+      grid.style.display = $("chkGrid").checked ? "" : "none";
+      $("frame").style.display = $("chkFrame").checked ? "" : "none";
+      $("layer").setAttribute("transform", `translate(${w.ox}, ${w.oy})`);
+      const hi = $("chkHi").checked;
+      $("layer").innerHTML = w.items.slice(0, step).map((it, i) => drawItem(it, i === step - 1, hi)).join("");
+      $("stepInfo").textContent = `${step} / ${w.items.length}`;
+    }
+
+    $("radSelect").addEventListener("change", () => render(true));
+    ["chkGrid","chkFrame","chkHi"].forEach(id => $(id).addEventListener("change", () => render(false)));
+
+    $("saveBtn").addEventListener("click", () => {
+      const i = Number($("radSelect").value || 0);
+      works[i].ox = Number($("ox").value);
+      works[i].oy = Number($("oy").value);
+      works[i].items = JSON.parse($("geomJson").value);
+      localStorage.setItem(KEY, JSON.stringify(works));
+      render(true);
+    });
+
+    $("prevBtn").addEventListener("click", () => { step--; render(false); });
+    $("nextBtn").addEventListener("click", () => { step++; render(false); });
+    $("playBtn").addEventListener("click", () => {
+      if (timer) { clearInterval(timer); timer = null; $("playBtn").textContent = "Play"; return; }
+      const w = works[Number($("radSelect").value || 0)];
+      if (step >= w.items.length) step = 0;
+      $("playBtn").textContent = "Pauza";
+      timer = setInterval(() => {
+        if (step >= w.items.length) { clearInterval(timer); timer = null; $("playBtn").textContent = "Play"; return; }
+        step++; render(false);
+      }, Number($("speedSel").value));
+    });
+
+    $("focusBtn").addEventListener("click", () => {
+      focused = !focused;
+      const w = works[Number($("radSelect").value || 0)];
+      $("sheet").setAttribute("viewBox", focused ? `${w.ox - 90} ${w.oy - 65} 180 130` : "0 0 420 297");
+    });
+
+    $("importSvgBtn").addEventListener("click", () => $("svgFile").click());
+    $("svgFile").addEventListener("change", e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const doc = new DOMParser().parseFromString(r.result, "image/svg+xml");
+        $("importedLayer").innerHTML = doc.documentElement.innerHTML;
+      };
+      r.readAsText(f);
+    });
+
+    $("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([$("sheet").outerHTML], { type: "image/svg+xml" });
+      Object.assign(document.createElement("a"), {
+        href: URL.createObjectURL(blob),
+        download: `III-7-26_${works[Number($("radSelect").value)].id}.svg`
+      }).click();
+    });
+
+    $("printBtn").addEventListener("click", () => window.print());
+    document.addEventListener("keydown", e => {
+      if (["TEXTAREA","INPUT","SELECT"].includes(e.target.tagName)) return;
+      if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); step++; render(false); }
+      if (e.key === "ArrowLeft") { e.preventDefault(); step--; render(false); }
+    });
+
+    render(true);
+  </script>
+</body>
+</html>
